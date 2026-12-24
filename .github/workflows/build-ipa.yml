@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - name: Inspect certificate and provisioning profile
+      - name: Diagnose Apple signing files
         env:
           CERT: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
           PROFILE: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
@@ -23,7 +23,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "=== CHECK SECRETS ==="
+          echo "=== 1. CHECK SECRETS ==="
 
           test -n "$CERT"
           test -n "$PROFILE"
@@ -32,17 +32,21 @@ jobs:
 
           echo "All required secrets exist."
 
-          echo "=== DECODE FILES ==="
+          echo "=== 2. DECODE FILES ==="
 
-          echo "$CERT" | base64 -D > certificate.p12
-          echo "$PROFILE" | base64 -D > profile.mobileprovision
+          printf '%s' "$CERT" | base64 -D > certificate.p12
+          printf '%s' "$PROFILE" | base64 -D > profile.mobileprovision
 
           test -s certificate.p12
           test -s profile.mobileprovision
 
-          echo "Files decoded successfully."
+          echo "Certificate size:"
+          wc -c < certificate.p12
 
-          echo "=== CERTIFICATE CHECK ==="
+          echo "Profile size:"
+          wc -c < profile.mobileprovision
+
+          echo "=== 3. CHECK CERTIFICATE ==="
 
           openssl pkcs12 \
             -in certificate.p12 \
@@ -52,41 +56,52 @@ jobs:
 
           echo "Certificate validation passed."
 
-          echo "=== PROFILE FILE FORMAT ==="
+          echo "=== 4. CHECK PROFILE STRUCTURE ==="
 
+          openssl version
+
+          echo "Profile file type:"
           file profile.mobileprovision
 
-          echo "First 16 bytes:"
-          xxd -l 16 profile.mobileprovision
+          echo "Profile first bytes:"
+          xxd -l 24 profile.mobileprovision
 
-          echo "File size:"
-          wc -c < profile.mobileprovision
+          echo "=== 5. DECODE CMS PROFILE ==="
 
-          echo "=== PROFILE FORMAT DETECTION ==="
-
-          if head -c 100 profile.mobileprovision | grep -q "BEGIN"; then
-            echo "Profile appears to be PEM encoded."
-          else
-            echo "Profile does not appear to be PEM encoded."
-          fi
-
-          echo "=== PROFILE DECODING ==="
-
-          if ! openssl smime \
-            -inform der \
+          if openssl cms \
             -verify \
-            -noverify \
+            -binary \
+            -inform DER \
             -in profile.mobileprovision \
+            -noverify \
             -out profile.plist; then
 
-            echo "ERROR: Provisioning profile could not be decoded."
-            echo "Check the PROVISIONING_PROFILE_BASE64 secret."
-            exit 1
+            echo "CMS profile decoding passed."
+
+          else
+
+            echo "CMS decoding failed."
+            echo "Trying PKCS7 decoder..."
+
+            if openssl pkcs7 \
+              -inform DER \
+              -in profile.mobileprovision \
+              -print_certs \
+              -out profile-certs.pem; then
+
+              echo "PKCS7 certificate structure detected."
+              echo "This is not yet a decoded provisioning plist."
+              exit 1
+
+            else
+
+              echo "ERROR: Profile is not readable as CMS/PKCS7."
+              exit 1
+
+            fi
           fi
 
-          echo "Profile decoded successfully."
-
-          echo "=== PROFILE INFORMATION ==="
+          echo "=== 6. VALIDATE PLIST ==="
 
           python3 - <<'PY'
           import plistlib
@@ -94,40 +109,44 @@ jobs:
           import sys
           from datetime import datetime, timezone
 
-          with open("profile.plist", "rb") as f:
-              p = plistlib.load(f)
+          try:
+              with open("profile.plist", "rb") as f:
+                  profile = plistlib.load(f)
+          except Exception as e:
+              print("ERROR: Invalid profile plist:", str(e))
+              sys.exit(1)
 
-          entitlements = p.get("Entitlements", {})
-          devices = p.get("ProvisionedDevices", [])
-          enterprise = p.get("ProvisionsAllDevices", False)
+          entitlements = profile.get("Entitlements", {})
+          devices = profile.get("ProvisionedDevices", [])
+          enterprise = profile.get("ProvisionsAllDevices", False)
           development = entitlements.get("get-task-allow", False)
 
-          team = p.get("TeamIdentifier", [])
+          teams = profile.get("TeamIdentifier", [])
           app_id = entitlements.get("application-identifier")
-          expiration = p.get("ExpirationDate")
-          expected_team = os.environ.get("TEAM")
+          expiration = profile.get("ExpirationDate")
+          expected_team = os.environ["TEAM"]
 
-          print("Profile Name:", p.get("Name"))
-          print("TeamIdentifier:", team)
-          print("Application ID:", app_id)
+          print("Profile name:", profile.get("Name"))
+          print("Team identifier:", teams)
+          print("Application identifier:", app_id)
           print("Expiration:", expiration)
           print("Registered devices:", len(devices))
-          print("ProvisionsAllDevices:", enterprise)
-          print("get-task-allow:", development)
+          print("Enterprise:", enterprise)
+          print("Development:", development)
+
+          if expected_team not in teams:
+              print("ERROR: Team ID mismatch.")
+              sys.exit(1)
 
           if expiration:
               now = datetime.now(timezone.utc)
               exp = expiration.astimezone(timezone.utc)
 
-              print("Profile expired:", exp <= now)
-
               if exp <= now:
-                  print("ERROR: Profile has expired.")
+                  print("ERROR: Provisioning profile expired.")
                   sys.exit(1)
 
-          if expected_team not in team:
-              print("ERROR: Team ID does not match.")
-              sys.exit(1)
+              print("Profile expiration check passed.")
 
           if enterprise:
               print("PROFILE TYPE: ENTERPRISE")
@@ -138,5 +157,5 @@ jobs:
           else:
               print("PROFILE TYPE: APP STORE / OTHER")
 
-          print("=== DIAGNOSTICS COMPLETED ===")
+          print("=== ALL PROFILE CHECKS PASSED ===")
           PY
