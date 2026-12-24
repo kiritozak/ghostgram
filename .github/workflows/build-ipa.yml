@@ -1,3 +1,4 @@
+
 name: Ghostgram Certificate Diagnostics
 
 on:
@@ -8,7 +9,7 @@ permissions:
 
 jobs:
   check:
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 20
 
     steps:
@@ -22,45 +23,87 @@ jobs:
         run: |
           set -euo pipefail
 
+          echo "=== CHECK SECRETS ==="
+
           test -n "$CERT"
           test -n "$PROFILE"
           test -n "$PASSWORD"
           test -n "$TEAM"
 
+          echo "All required secrets exist."
+
+          echo "=== DECODE FILES ==="
+
           echo "$CERT" | base64 -D > certificate.p12
           echo "$PROFILE" | base64 -D > profile.mobileprovision
 
+          test -s certificate.p12
+          test -s profile.mobileprovision
+
+          echo "Certificate and profile decoded."
+
           echo "=== CERTIFICATE ==="
-          openssl pkcs12 -in certificate.p12 \
-            -info -noout -passin env:PASSWORD
+
+          openssl pkcs12 \
+            -in certificate.p12 \
+            -info \
+            -noout \
+            -passin env:PASSWORD
+
+          echo "Certificate validation passed."
 
           echo "=== PROFILE ==="
-         openssl smime \
-  -inform der \
-  -verify \
-  -noverify \
-  -in profile.mobileprovision \
-  -out profile.plist
+
+          openssl smime \
+            -inform der \
+            -verify \
+            -noverify \
+            -in profile.mobileprovision \
+            -out profile.plist
+
+          echo "Profile decoded successfully."
+
+          echo "=== PROFILE INFORMATION ==="
 
           python3 - <<'PY'
           import plistlib
-          from datetime import datetime
+          import os
+          import sys
+          from datetime import datetime, timezone
 
           with open("profile.plist", "rb") as f:
               p = plistlib.load(f)
 
-          e = p.get("Entitlements", {})
+          entitlements = p.get("Entitlements", {})
           devices = p.get("ProvisionedDevices", [])
           enterprise = p.get("ProvisionsAllDevices", False)
-          development = e.get("get-task-allow", False)
+          development = entitlements.get("get-task-allow", False)
+
+          team = p.get("TeamIdentifier", [])
+          app_id = entitlements.get("application-identifier")
+          expiration = p.get("ExpirationDate")
+          expected_team = os.environ.get("TEAM")
 
           print("Name:", p.get("Name"))
-          print("Team:", p.get("TeamIdentifier"))
-          print("Application ID:", e.get("application-identifier"))
-          print("Expiration:", p.get("ExpirationDate"))
+          print("TeamIdentifier:", team)
+          print("Application ID:", app_id)
+          print("Expiration:", expiration)
           print("Devices registered:", len(devices))
           print("ProvisionsAllDevices:", enterprise)
           print("get-task-allow:", development)
+
+          if expiration:
+              now = datetime.now(timezone.utc)
+              exp = expiration.astimezone(timezone.utc)
+              print("Profile expired:", exp <= now)
+
+              if exp <= now:
+                  print("ERROR: Provisioning profile has expired.")
+                  sys.exit(1)
+
+          if expected_team not in team:
+              print("ERROR: APPLE_TEAM_ID does not match profile.")
+              sys.exit(1)
 
           if enterprise:
               print("PROFILE TYPE: ENTERPRISE")
@@ -70,4 +113,6 @@ jobs:
               print("PROFILE TYPE: AD HOC")
           else:
               print("PROFILE TYPE: APP STORE / OTHER")
+
+          print("=== DIAGNOSTICS COMPLETED ===")
           PY
