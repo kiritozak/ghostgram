@@ -35,8 +35,12 @@ jobs:
             -info -noout -passin env:PASSWORD
 
           echo "=== PROFILE ==="
-          security cms -D -i profile.mobileprovision \
-            -o profile.plist
+         openssl smime \
+  -inform der \
+  -verify \
+  -noverify \
+  -in profile.mobileprovision \
+  -out profile.plist
 
           python3 - <<'PY'
           import plistlib
