@@ -9,7 +9,8 @@ permissions:
 
 jobs:
   check:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
+    timeout-minutes: 15
 
     steps:
       - name: Validate certificate and profile
@@ -35,11 +36,9 @@ jobs:
           echo "$PROFILE" | base64 -D > profile.mobileprovision
 
           echo "Checking certificate file..."
-
           file certificate.p12
 
           echo "Checking PKCS12 structure and password..."
-
           openssl pkcs12 \
             -info \
             -in certificate.p12 \
@@ -49,7 +48,6 @@ jobs:
           echo "Certificate format and password are valid."
 
           echo "Checking provisioning profile..."
-
           security cms \
             -D \
             -i profile.mobileprovision \
@@ -58,13 +56,11 @@ jobs:
           echo "Provisioning profile decoded successfully."
 
           echo "Checking profile expiration..."
-
           /usr/libexec/PlistBuddy \
             -c "Print :ExpirationDate" \
             profile.plist
 
           echo "Checking Team ID..."
-
           /usr/libexec/PlistBuddy \
             -c "Print :TeamIdentifier:0" \
             profile.plist
