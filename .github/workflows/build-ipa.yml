@@ -40,9 +40,9 @@ jobs:
           test -s certificate.p12
           test -s profile.mobileprovision
 
-          echo "Certificate and profile decoded."
+          echo "Files decoded successfully."
 
-          echo "=== CERTIFICATE ==="
+          echo "=== CERTIFICATE CHECK ==="
 
           openssl pkcs12 \
             -in certificate.p12 \
@@ -52,14 +52,37 @@ jobs:
 
           echo "Certificate validation passed."
 
-          echo "=== PROFILE ==="
+          echo "=== PROFILE FILE FORMAT ==="
 
-          openssl smime \
+          file profile.mobileprovision
+
+          echo "First 16 bytes:"
+          xxd -l 16 profile.mobileprovision
+
+          echo "File size:"
+          wc -c < profile.mobileprovision
+
+          echo "=== PROFILE FORMAT DETECTION ==="
+
+          if head -c 100 profile.mobileprovision | grep -q "BEGIN"; then
+            echo "Profile appears to be PEM encoded."
+          else
+            echo "Profile does not appear to be PEM encoded."
+          fi
+
+          echo "=== PROFILE DECODING ==="
+
+          if ! openssl smime \
             -inform der \
             -verify \
             -noverify \
             -in profile.mobileprovision \
-            -out profile.plist
+            -out profile.plist; then
+
+            echo "ERROR: Provisioning profile could not be decoded."
+            echo "Check the PROVISIONING_PROFILE_BASE64 secret."
+            exit 1
+          fi
 
           echo "Profile decoded successfully."
 
@@ -84,25 +107,26 @@ jobs:
           expiration = p.get("ExpirationDate")
           expected_team = os.environ.get("TEAM")
 
-          print("Name:", p.get("Name"))
+          print("Profile Name:", p.get("Name"))
           print("TeamIdentifier:", team)
           print("Application ID:", app_id)
           print("Expiration:", expiration)
-          print("Devices registered:", len(devices))
+          print("Registered devices:", len(devices))
           print("ProvisionsAllDevices:", enterprise)
           print("get-task-allow:", development)
 
           if expiration:
               now = datetime.now(timezone.utc)
               exp = expiration.astimezone(timezone.utc)
+
               print("Profile expired:", exp <= now)
 
               if exp <= now:
-                  print("ERROR: Provisioning profile has expired.")
+                  print("ERROR: Profile has expired.")
                   sys.exit(1)
 
           if expected_team not in team:
-              print("ERROR: APPLE_TEAM_ID does not match profile.")
+              print("ERROR: Team ID does not match.")
               sys.exit(1)
 
           if enterprise:
