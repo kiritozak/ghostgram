@@ -1,5 +1,5 @@
 
-name: Build Ghostgram IPA
+name: Ghostgram Signing Check
 
 on:
   workflow_dispatch:
@@ -8,100 +8,40 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  check:
     runs-on: macos-latest
-    timeout-minutes: 360
 
     steps:
-      - name: Checkout Ghostgram
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          fetch-depth: 0
-
-      - name: Check build environment
-        run: |
-          sw_vers
-          xcodebuild -version
-          python3 --version
-
-      - name: Prepare configuration
-        env:
-          API_ID: ${{ secrets.TELEGRAM_API_ID }}
-          API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
-          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          test -n "$API_ID"
-          test -n "$API_HASH"
-          test -n "$TEAM_ID"
-
-          python3 - <<'PY'
-          import json, os
-
-          config = {
-              "bundle_id": "org.ghostgram.app",
-              "api_id": os.environ["API_ID"],
-              "api_hash": os.environ["API_HASH"],
-              "team_id": os.environ["TEAM_ID"],
-              "app_center_id": "0",
-              "is_internal_build": "false",
-              "is_appstore_build": "false",
-              "appstore_id": "0",
-              "app_specific_url_scheme": "tg",
-              "premium_iap_product_id": "",
-              "enable_siri": False,
-              "enable_icloud": False
-          }
-
-          with open(
-              "build-system/ghostgram-configuration.json",
-              "w"
-          ) as f:
-              json.dump(config, f, indent=2)
-          PY
-
-      - name: Prepare signing files
+      - name: Check secrets
         env:
           CERT: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
           PROFILE: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
+          PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          test -n "$CERT"
-          test -n "$PROFILE"
+          set -euo pipefail
 
-          mkdir -p build-system/ghostgram-codesigning/certs
-          mkdir -p build-system/ghostgram-codesigning/profiles
+          test -n "$CERT" || { echo "Missing certificate"; exit 1; }
+          test -n "$PROFILE" || { echo "Missing profile"; exit 1; }
+          test -n "$PASSWORD" || { echo "Missing password"; exit 1; }
+          test -n "$TEAM" || { echo "Missing Team ID"; exit 1; }
 
-          echo "$CERT" | base64 --decode \
-            > build-system/ghostgram-codesigning/certs/certificate.p12
+          echo "$CERT" | base64 -D > certificate.p12
+          echo "$PROFILE" | base64 -D > profile.mobileprovision
 
-          echo "$PROFILE" | base64 --decode \
-            > build-system/ghostgram-codesigning/profiles/profile.mobileprovision
+          security create-keychain -p temporary build.keychain
+          security unlock-keychain -p temporary build.keychain
 
-      - name: Build Ghostgram IPA
-        run: |
-          chmod +x build-system/GGBuildRelease.sh
-          build-system/GGBuildRelease.sh 100001
+          security import certificate.p12 \
+            -k build.keychain \
+            -P "$PASSWORD" \
+            -T /usr/bin/codesign
 
-      - name: Upload IPA
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Ghostgram-IPA
-          path: build-output/ipa/Ghostgram.ipa
-          retention-days: 7
+          security find-identity -v -p codesigning build.keychain
 
-      - name: Save build log
-        if: always()
-        run: |
-          if [ -f /tmp/gg-build-release.log ]; then
-            cp /tmp/gg-build-release.log gg-build-release.log
-          fi
+          security cms -D -i profile.mobileprovision > profile.plist
 
-      - name: Upload build log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Ghostgram-Build-Log
-          path: gg-build-release.log
-          if-no-files-found: ignore
-          retention-days: 7
+          /usr/libexec/PlistBuddy -c "Print :ExpirationDate" profile.plist
+          /usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" profile.plist
+
+          echo "Signing files decoded and inspected successfully."
