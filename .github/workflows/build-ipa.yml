@@ -1,5 +1,5 @@
 
-name: Ghostgram Signing Check
+name: Ghostgram Certificate Diagnostics
 
 on:
   workflow_dispatch:
@@ -12,36 +12,61 @@ jobs:
     runs-on: macos-latest
 
     steps:
-      - name: Check secrets
+      - name: Validate certificate and profile
         env:
           CERT: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
           PROFILE: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
           PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           TEAM: ${{ secrets.APPLE_TEAM_ID }}
+
         run: |
           set -euo pipefail
 
-          test -n "$CERT" || { echo "Missing certificate"; exit 1; }
-          test -n "$PROFILE" || { echo "Missing profile"; exit 1; }
-          test -n "$PASSWORD" || { echo "Missing password"; exit 1; }
-          test -n "$TEAM" || { echo "Missing Team ID"; exit 1; }
+          echo "Checking required secrets..."
+
+          test -n "$CERT" || { echo "ERROR: Certificate secret is empty"; exit 1; }
+          test -n "$PROFILE" || { echo "ERROR: Profile secret is empty"; exit 1; }
+          test -n "$PASSWORD" || { echo "ERROR: Password secret is empty"; exit 1; }
+          test -n "$TEAM" || { echo "ERROR: Team ID secret is empty"; exit 1; }
+
+          echo "All required secrets exist."
 
           echo "$CERT" | base64 -D > certificate.p12
           echo "$PROFILE" | base64 -D > profile.mobileprovision
 
-          security create-keychain -p temporary build.keychain
-          security unlock-keychain -p temporary build.keychain
+          echo "Checking certificate file..."
 
-          security import certificate.p12 \
-            -k build.keychain \
-            -P "$PASSWORD" \
-            -T /usr/bin/codesign
+          file certificate.p12
 
-          security find-identity -v -p codesigning build.keychain
+          echo "Checking PKCS12 structure and password..."
 
-          security cms -D -i profile.mobileprovision > profile.plist
+          openssl pkcs12 \
+            -info \
+            -in certificate.p12 \
+            -noout \
+            -passin env:PASSWORD
 
-          /usr/libexec/PlistBuddy -c "Print :ExpirationDate" profile.plist
-          /usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" profile.plist
+          echo "Certificate format and password are valid."
 
-          echo "Signing files decoded and inspected successfully."
+          echo "Checking provisioning profile..."
+
+          security cms \
+            -D \
+            -i profile.mobileprovision \
+            -o profile.plist
+
+          echo "Provisioning profile decoded successfully."
+
+          echo "Checking profile expiration..."
+
+          /usr/libexec/PlistBuddy \
+            -c "Print :ExpirationDate" \
+            profile.plist
+
+          echo "Checking Team ID..."
+
+          /usr/libexec/PlistBuddy \
+            -c "Print :TeamIdentifier:0" \
+            profile.plist
+
+          echo "Checking completed successfully."
