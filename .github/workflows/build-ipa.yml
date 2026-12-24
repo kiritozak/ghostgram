@@ -1,4 +1,3 @@
-
 name: Ghostgram Certificate Diagnostics
 
 on:
@@ -9,11 +8,11 @@ permissions:
 
 jobs:
   check:
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 20
 
     steps:
-      - name: Validate certificate and profile
+      - name: Inspect certificate and provisioning profile
         env:
           CERT: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
           PROFILE: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
@@ -23,57 +22,48 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "Checking required secrets..."
-
-          test -n "$CERT" || { echo "ERROR: Certificate secret is empty"; exit 1; }
-          test -n "$PROFILE" || { echo "ERROR: Profile secret is empty"; exit 1; }
-          test -n "$PASSWORD" || { echo "ERROR: Password secret is empty"; exit 1; }
-          test -n "$TEAM" || { echo "ERROR: Team ID secret is empty"; exit 1; }
-
-          echo "All required secrets exist."
+          test -n "$CERT"
+          test -n "$PROFILE"
+          test -n "$PASSWORD"
+          test -n "$TEAM"
 
           echo "$CERT" | base64 -D > certificate.p12
           echo "$PROFILE" | base64 -D > profile.mobileprovision
 
-          echo "Checking certificate..."
-          file certificate.p12
+          echo "=== CERTIFICATE ==="
+          openssl pkcs12 -in certificate.p12 \
+            -info -noout -passin env:PASSWORD
 
-          openssl pkcs12 \
-            -info \
-            -in certificate.p12 \
-            -noout \
-            -passin env:PASSWORD
+          echo "=== PROFILE ==="
+          security cms -D -i profile.mobileprovision \
+            -o profile.plist
 
-          echo "Certificate format and password are valid."
+          python3 - <<'PY'
+          import plistlib
+          from datetime import datetime
 
-          echo "Checking provisioning profile..."
-          file profile.mobileprovision
+          with open("profile.plist", "rb") as f:
+              p = plistlib.load(f)
 
-          echo "Profile size:"
-          wc -c < profile.mobileprovision
+          e = p.get("Entitlements", {})
+          devices = p.get("ProvisionedDevices", [])
+          enterprise = p.get("ProvisionsAllDevices", False)
+          development = e.get("get-task-allow", False)
 
-          echo "Profile first 16 bytes:"
-          xxd -l 16 -g 1 profile.mobileprovision
+          print("Name:", p.get("Name"))
+          print("Team:", p.get("TeamIdentifier"))
+          print("Application ID:", e.get("application-identifier"))
+          print("Expiration:", p.get("ExpirationDate"))
+          print("Devices registered:", len(devices))
+          print("ProvisionsAllDevices:", enterprise)
+          print("get-task-allow:", development)
 
-          echo "Trying Apple CMS decoder..."
-
-          if security cms -D -i profile.mobileprovision -o profile.plist; then
-            echo "Apple CMS decoder: SUCCESS"
-          else
-            echo "Apple CMS decoder: FAILED"
-          fi
-
-          echo "Trying OpenSSL CMS decoder..."
-
-          if openssl cms \
-            -inform DER \
-            -verify \
-            -noverify \
-            -in profile.mobileprovision \
-            -out profile-openssl.plist; then
-            echo "OpenSSL CMS decoder: SUCCESS"
-          else
-            echo "OpenSSL CMS decoder: FAILED"
-          fi
-
-          echo "Diagnostics completed."
+          if enterprise:
+              print("PROFILE TYPE: ENTERPRISE")
+          elif devices and development:
+              print("PROFILE TYPE: DEVELOPMENT")
+          elif devices:
+              print("PROFILE TYPE: AD HOC")
+          else:
+              print("PROFILE TYPE: APP STORE / OTHER")
+          PY
