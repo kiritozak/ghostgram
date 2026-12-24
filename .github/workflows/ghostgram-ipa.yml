@@ -19,11 +19,16 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Check runner Xcode
+      - name: Check runner Xcode and install Metal Toolchain
         run: |
           set -euo pipefail
+
           xcode-select -p
           xcodebuild -version
+
+          xcodebuild -downloadComponent MetalToolchain
+
+          xcrun -f metal
 
       - name: Create Ghostgram build configuration
         env:
