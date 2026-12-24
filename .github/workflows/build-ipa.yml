@@ -47,13 +47,19 @@ jobs:
 
           echo "Certificate format and password are valid."
 
-          echo "Checking provisioning profile..."
-          security cms \
-            -D \
-            -i profile.mobileprovision \
-            -o profile.plist
+          echo "Checking profile file..."
+          file profile.mobileprovision
+          ls -l profile.mobileprovision
 
-          echo "Provisioning profile decoded successfully."
+          echo "Trying OpenSSL CMS decoder..."
+          openssl cms \
+            -inform DER \
+            -verify \
+            -noverify \
+            -in profile.mobileprovision \
+            -out profile.plist
+
+          echo "Profile decoded successfully."
 
           echo "Checking profile expiration..."
           /usr/libexec/PlistBuddy \
@@ -65,4 +71,4 @@ jobs:
             -c "Print :TeamIdentifier:0" \
             profile.plist
 
-          echo "Checking completed successfully."
+          echo "All checks completed successfully."
