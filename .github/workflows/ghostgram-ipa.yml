@@ -1,3 +1,4 @@
+
 name: Ghostgram IPA Build
 
 on:
@@ -18,10 +19,10 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Select Xcode
+      - name: Check runner Xcode
         run: |
-          XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
-          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          set -euo pipefail
+          xcode-select -p
           xcodebuild -version
 
       - name: Create Ghostgram build configuration
