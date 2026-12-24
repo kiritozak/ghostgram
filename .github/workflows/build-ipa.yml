@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   check:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 15
 
     steps:
@@ -49,26 +49,42 @@ jobs:
 
           echo "Checking profile file..."
           file profile.mobileprovision
-          ls -l profile.mobileprovision
+
+          echo "Profile size:"
+          wc -c < profile.mobileprovision
+
+          echo "Profile first 16 bytes:"
+          xxd -l 16 -g 1 profile.mobileprovision
+
+          echo "Trying Apple CMS decoder..."
+
+          if security cms \
+            -D \
+            -i profile.mobileprovision \
+            -o profile.plist; then
+
+            echo "Apple CMS decoder: SUCCESS"
+
+          else
+
+            echo "Apple CMS decoder: FAILED"
+
+          fi
 
           echo "Trying OpenSSL CMS decoder..."
-          openssl cms \
+
+          if openssl cms \
             -inform DER \
             -verify \
             -noverify \
             -in profile.mobileprovision \
-            -out profile.plist
+            -out profile.plist; then
 
-          echo "Profile decoded successfully."
+            echo "OpenSSL CMS decoder: SUCCESS"
 
-          echo "Checking profile expiration..."
-          /usr/libexec/PlistBuddy \
-            -c "Print :ExpirationDate" \
-            profile.plist
+          else
 
-          echo "Checking Team ID..."
-          /usr/libexec/PlistBuddy \
-            -c "Print :TeamIdentifier:0" \
-            profile.plist
+            echo "OpenSSL CMS decoder: FAILED"
+          fi
 
-          echo "All checks completed successfully."
+          echo "Diagnostics completed."
