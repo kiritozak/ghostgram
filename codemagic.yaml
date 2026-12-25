@@ -51,7 +51,7 @@ workflows:
           import json, os
 
           config = {
-              "bundle_id": "ph.telegra.Telegraph",
+              "bundle_id": "org.ghostgram.app",
               "api_id": os.environ["TELEGRAM_API_ID"],
               "api_hash": os.environ["TELEGRAM_API_HASH"],
               "team_id": "C67CF9S4VU",
@@ -76,10 +76,30 @@ workflows:
           python3 build-system/Make/ImportCertificates.py \
             --path build-system/fake-codesigning/certs
 
+      - name: Build VLESS core
+        script: |
+          set -euo pipefail
+
+          if ! command -v go >/dev/null 2>&1; then
+            brew install go
+          fi
+
+          GO_VERSION="$(go env GOVERSION | sed 's/^go//')"
+          python3 - "$GO_VERSION" <<'PY'
+          import sys
+          parts = tuple(int(x) for x in sys.argv[1].split(".")[:3])
+          if parts < (1, 26, 5):
+              raise SystemExit(f"Go 1.26.5 or newer is required; found {sys.argv[1]}")
+          PY
+
+          chmod +x Ghostgram/Features/Vless/Core/build-core.sh
+          Ghostgram/Features/Vless/Core/build-core.sh
+
       - name: Apply Ghostgram patches
         script: |
           set -euo pipefail
 
+          chmod +x build-system/GGXcodeConfig.sh build-system/GGBuild.sh
           build-system/GGXcodeConfig.sh
           GG_PATCHES_ONLY=1 build-system/GGBuild.sh
 
