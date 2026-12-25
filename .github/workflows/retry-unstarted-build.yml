@@ -1,0 +1,33 @@
+name: Retry Ghostgram when macOS runner is unavailable
+
+on:
+  workflow_run:
+    workflows: ["Ghostgram IPA Build"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+
+jobs:
+  retry-unstarted-build:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 5
+    runs-on: ubuntu-latest
+    steps:
+      - name: Retry only if GitHub never assigned a macOS runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          JOBS="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs")"
+          UNSTARTED="$(printf '%s' "$JOBS" | jq '[.jobs[] | select(.conclusion == "cancelled" and .runner_id == 0 and (.steps | length) == 0)] | length')"
+          if [ "$UNSTARTED" -gt 0 ]; then
+            echo "GitHub did not allocate a hosted macOS runner. Retrying attempt."
+            gh run rerun "$RUN_ID" --failed --repo "$GH_REPO"
+          else
+            echo "A runner was assigned or build steps started. Not retrying."
+          fi
