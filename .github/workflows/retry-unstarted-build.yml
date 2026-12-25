@@ -50,8 +50,8 @@ jobs:
             exit 0
           fi
 
-          if [ "$ATTEMPT" -ge 3 ]; then
-            echo "Retry limit reached (3 attempts). Stopping to prevent an endless retry loop."
+          if [ "$ATTEMPT" -ge 7 ]; then
+            echo "Retry limit reached (7 attempts). Stopping to prevent an endless retry loop."
             exit 0
           fi
 
@@ -65,7 +65,7 @@ jobs:
           UNSTARTED="$(printf '%s' "$JOBS" | jq '[.jobs[] | select(.name == "build" and .conclusion == "cancelled" and .runner_id == 0 and (.steps | length) == 0)] | length')"
 
           if [ "$UNSTARTED" -gt 0 ]; then
-            echo "Confirmed: GitHub did not allocate xcode-27. Retrying attempt $((ATTEMPT + 1)) of 3."
+            echo "Confirmed: GitHub did not allocate xcode-27. Retrying attempt $((ATTEMPT + 1)) of 7."
             gh run rerun "$RUN_ID" --failed --repo "$GH_REPO"
           else
             echo "No confirmed unallocated-runner failure. No retry."
