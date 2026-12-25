@@ -5,29 +5,63 @@ on:
     workflows: ["Ghostgram IPA Build"]
     types: [completed]
     branches: [main]
+  schedule:
+    - cron: "0 * * * *"
 
 permissions:
   actions: write
+  contents: read
 
 jobs:
   retry-unstarted-build:
-    if: >-
-      github.event.workflow_run.conclusion != 'success' &&
-      github.event.workflow_run.run_attempt < 5
     runs-on: ubuntu-latest
     steps:
-      - name: Retry only if GitHub never assigned a macOS runner
+      - name: Check latest IPA build and retry only an unallocated runner
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
-          JOBS="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs")"
-          UNSTARTED="$(printf '%s' "$JOBS" | jq '[.jobs[] | select(.conclusion == "cancelled" and .runner_id == 0 and (.steps | length) == 0)] | length')"
+
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            RUN_ID="$EVENT_RUN_ID"
+          else
+            RUN_ID="$(gh api "repos/$GH_REPO/actions/workflows/ghostgram-ipa.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0].id // empty')"
+          fi
+
+          if [ -z "$RUN_ID" ]; then
+            echo "No IPA build run found. Nothing to retry."
+            exit 0
+          fi
+
+          RUN="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID")"
+          STATUS="$(printf '%s' "$RUN" | jq -r '.status')"
+          CONCLUSION="$(printf '%s' "$RUN" | jq -r '.conclusion // empty')"
+
+          if [ "$STATUS" != "completed" ]; then
+            echo "Latest IPA build is not completed (status: $STATUS). No retry."
+            exit 0
+          fi
+
+          if [ "$CONCLUSION" != "success" ] && [ "$CONCLUSION" != "failure" ] && [ "$CONCLUSION" != "cancelled" ]; then
+            echo "Latest IPA build conclusion is $CONCLUSION. No retry."
+            exit 0
+          fi
+
+          IPA_ARTIFACTS="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts" --jq '[.artifacts[] | select((.name | startswith("Ghostgram-IPA-")) and (.expired == false))] | length')"
+          if [ "$IPA_ARTIFACTS" -gt 0 ]; then
+            echo "A Ghostgram IPA artifact already exists. No retry."
+            exit 0
+          fi
+
+          JOBS="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100")"
+          UNSTARTED="$(printf '%s' "$JOBS" | jq '[.jobs[] | select(.name == "build" and .conclusion == "cancelled" and .runner_id == 0 and (.steps | length) == 0)] | length')"
+
           if [ "$UNSTARTED" -gt 0 ]; then
-            echo "GitHub did not allocate a hosted macOS runner. Retrying attempt."
+            echo "GitHub did not allocate the xcode-27 runner for run $RUN_ID. Retrying this unstarted job once."
             gh run rerun "$RUN_ID" --failed --repo "$GH_REPO"
           else
-            echo "A runner was assigned or build steps started. Not retrying."
+            echo "No confirmed unallocated-runner failure. No retry."
           fi
