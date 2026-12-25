@@ -18,23 +18,30 @@ workflows:
       - name: Check environment
         script: |
           set -euo pipefail
+
           echo "Checking Xcode..."
           xcodebuild -version
+
           echo "Checking API secrets..."
           test -n "$TELEGRAM_API_ID"
           test -n "$TELEGRAM_API_HASH"
+
           echo "Environment OK"
 
       - name: Prepare submodules and Metal
         script: |
           set -euo pipefail
+
+          echo "Initializing submodules..."
           git submodule update --init --recursive
 
-          if ! xcrun -f metal >/dev/null 2>&1; then
-            xcodebuild -downloadComponent MetalToolchain
-          fi
+          echo "Installing Metal Toolchain..."
+          xcodebuild -downloadComponent MetalToolchain
 
+          echo "Checking Metal compiler..."
           xcrun -f metal
+
+          echo "Metal Toolchain ready"
 
       - name: Create build configuration
         script: |
@@ -65,12 +72,14 @@ workflows:
       - name: Prepare test signing
         script: |
           set -euo pipefail
+
           python3 build-system/Make/ImportCertificates.py \
             --path build-system/fake-codesigning/certs
 
       - name: Apply Ghostgram patches
         script: |
           set -euo pipefail
+
           build-system/GGXcodeConfig.sh
           GG_PATCHES_ONLY=1 build-system/GGBuild.sh
 
@@ -91,6 +100,7 @@ workflows:
             --outputBuildArtifactsPath="build-output/ipa"
 
           test -s build-output/ipa/Telegram.ipa
+
           cp build-output/ipa/Telegram.ipa \
             build-output/ipa/Ghostgram.ipa
 
