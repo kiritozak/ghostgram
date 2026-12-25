@@ -1,0 +1,99 @@
+
+workflows:
+  ghostgram-ipa:
+    name: Ghostgram IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+
+    environment:
+      groups:
+        - ghostgram
+      xcode: 27.1
+
+    cache:
+      cache_paths:
+        - $HOME/telegram-bazel-cache
+
+    scripts:
+      - name: Check environment
+        script: |
+          set -euo pipefail
+          echo "Checking Xcode..."
+          xcodebuild -version
+          echo "Checking API secrets..."
+          test -n "$TELEGRAM_API_ID"
+          test -n "$TELEGRAM_API_HASH"
+          echo "Environment OK"
+
+      - name: Prepare submodules and Metal
+        script: |
+          set -euo pipefail
+          git submodule update --init --recursive
+
+          if ! xcrun -f metal >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+
+          xcrun -f metal
+
+      - name: Create build configuration
+        script: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          import json, os
+
+          config = {
+              "bundle_id": "ph.telegra.Telegraph",
+              "api_id": os.environ["TELEGRAM_API_ID"],
+              "api_hash": os.environ["TELEGRAM_API_HASH"],
+              "team_id": "C67CF9S4VU",
+              "app_center_id": "0",
+              "is_internal_build": "false",
+              "is_appstore_build": "false",
+              "appstore_id": "0",
+              "app_specific_url_scheme": "tg",
+              "premium_iap_product_id": "",
+              "enable_siri": False,
+              "enable_icloud": False
+          }
+
+          with open("build-system/ghostgram-configuration.json", "w") as f:
+              json.dump(config, f, indent=2)
+          PY
+
+      - name: Prepare test signing
+        script: |
+          set -euo pipefail
+          python3 build-system/Make/ImportCertificates.py \
+            --path build-system/fake-codesigning/certs
+
+      - name: Apply Ghostgram patches
+        script: |
+          set -euo pipefail
+          build-system/GGXcodeConfig.sh
+          GG_PATCHES_ONLY=1 build-system/GGBuild.sh
+
+      - name: Build IPA
+        script: |
+          set -euo pipefail
+
+          BUILD_NUMBER="$(date +%s)"
+
+          python3 -u build-system/Make/Make.py \
+            --overrideXcodeVersion \
+            --cacheDir "$HOME/telegram-bazel-cache" \
+            build \
+            --configurationPath="build-system/ghostgram-configuration.json" \
+            --codesigningInformationPath="build-system/fake-codesigning" \
+            --configuration=release_arm64 \
+            --buildNumber="$BUILD_NUMBER" \
+            --outputBuildArtifactsPath="build-output/ipa"
+
+          test -s build-output/ipa/Telegram.ipa
+          cp build-output/ipa/Telegram.ipa \
+            build-output/ipa/Ghostgram.ipa
+
+    artifacts:
+      - build-output/ipa/Ghostgram.ipa
+      - build-output/ipa/*.dSYM/**
