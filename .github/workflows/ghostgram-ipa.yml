@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/ghostgram-ipa.yml'
+      - 'build-system/Make/ImportCertificates.py'
   workflow_dispatch:
     inputs:
       bundle_id:
