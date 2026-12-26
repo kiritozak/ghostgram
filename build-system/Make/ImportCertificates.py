@@ -58,7 +58,7 @@ def import_certificates(certificatesPath):
                 '/usr/bin/codesign',
                 '-T',
                 '/usr/bin/security'
-            ], check_result=False)
+            ], check_result=True)
 
     run_executable_with_output('security', arguments=[
         'import',
@@ -71,7 +71,13 @@ def import_certificates(certificatesPath):
         '/usr/bin/codesign',
         '-T',
         '/usr/bin/security'
-    ], check_result=False)
+    ], check_result=True)
+
+    identities = run_executable_with_output('security', arguments=[
+        'find-identity', '-v', keychain_name
+    ], check_result=True)
+    if '0 valid identities found' in identities or '0 valid identities' in identities:
+        raise RuntimeError('The P12 was imported but no valid signing identity was found. Check that APPLE_CERTIFICATE_BASE64 contains the matching certificate and private key.')
 
     run_executable_with_output('security', arguments=[
         'set-key-partition-list',
