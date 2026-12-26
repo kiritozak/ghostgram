@@ -51,56 +51,38 @@ jobs:
 
       - name: Prepare real Ghostgram signing assets
         env:
-          P12_BASE64: ${{ secrets.GHOSTGRAM_P12_BASE64 }}
-          P12_PASSWORD: ${{ secrets.GHOSTGRAM_P12_PASSWORD }}
-          PROFILES_ZIP_BASE64: ${{ secrets.GHOSTGRAM_PROFILES_ZIP_BASE64 }}
+          P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
         run: |
           set -euo pipefail
-          test -n "$P12_BASE64" || { echo "::error::Missing GHOSTGRAM_P12_BASE64 secret"; exit 1; }
-          test -n "$PROFILES_ZIP_BASE64" || { echo "::error::Missing GHOSTGRAM_PROFILES_ZIP_BASE64 secret"; exit 1; }
+          test -n "$P12_BASE64" || { echo "::error::Missing APPLE_CERTIFICATE_BASE64 secret"; exit 1; }
+          test -n "$P12_PASSWORD" || { echo "::error::Missing APPLE_CERTIFICATE_PASSWORD secret"; exit 1; }
+          test -n "$PROFILE_BASE64" || { echo "::error::Missing PROVISIONING_PROFILE_BASE64 secret"; exit 1; }
           mkdir -p build-system/ghostgram-codesigning/certs build-system/ghostgram-codesigning/profiles
           printf '%s' "$P12_BASE64" | base64 --decode > build-system/ghostgram-codesigning/certs/distribution.p12
-          printf '%s' "$PROFILES_ZIP_BASE64" | base64 --decode > /tmp/ghostgram-profiles.zip
-          python3 - <<'PY'
-          import os, shutil, zipfile
-          archive = zipfile.ZipFile('/tmp/ghostgram-profiles.zip')
-          staging = '/tmp/ghostgram-profile-staging'
-          root = os.path.realpath('build-system/ghostgram-codesigning/profiles')
-          os.makedirs(staging, exist_ok=True)
-          for item in archive.infolist():
-              target = os.path.realpath(os.path.join(staging, item.filename))
-              if target != os.path.realpath(staging) and not target.startswith(os.path.realpath(staging) + os.sep):
-                  raise SystemExit('Unsafe path in provisioning profiles archive')
-          archive.extractall(staging)
-          profiles = []
-          for base, _, files in os.walk(staging):
-              for name in files:
-                  if name.endswith('.mobileprovision'):
-                      profiles.append(os.path.join(base, name))
-          if not profiles:
-              raise SystemExit('Profiles archive contains no .mobileprovision files')
-          for source in profiles:
-              shutil.copy2(source, os.path.join(root, os.path.basename(source)))
-          print('Provisioning profiles loaded:', len(profiles))
-          PY
+          printf '%s' "$PROFILE_BASE64" | base64 --decode > build-system/ghostgram-codesigning/profiles/Ghostgram.mobileprovision
+          file build-system/ghostgram-codesigning/certs/distribution.p12
+          file build-system/ghostgram-codesigning/profiles/Ghostgram.mobileprovision
           GHOSTGRAM_P12_PASSWORD="$P12_PASSWORD" python3 build-system/Make/ImportCertificates.py --path build-system/ghostgram-codesigning/certs
-
       - name: Create Ghostgram build configuration
         env:
           API_ID: ${{ secrets.TELEGRAM_API_ID }}
           API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           BUNDLE_ID: ${{ inputs.bundle_id || 'org.ghostgram.app' }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
           test -n "$API_ID"
           test -n "$API_HASH"
+          test -n "$TEAM_ID" || { echo "::error::Missing APPLE_TEAM_ID secret"; exit 1; }
           python3 - <<'PY'
           import json, os
           config = {
               "bundle_id": os.environ["BUNDLE_ID"],
               "api_id": os.environ["API_ID"],
               "api_hash": os.environ["API_HASH"],
-              "team_id": "C67CF9S4VU",
+              "team_id": os.environ["TEAM_ID"],
               "app_center_id": "0",
               "is_internal_build": "false",
               "is_appstore_build": "false",
