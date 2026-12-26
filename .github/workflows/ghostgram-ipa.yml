@@ -1,6 +1,10 @@
 name: Ghostgram IPA Build
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ghostgram-ipa.yml'
   workflow_dispatch:
     inputs:
       bundle_id:
@@ -54,7 +58,7 @@ jobs:
         env:
           API_ID: ${{ secrets.TELEGRAM_API_ID }}
           API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
-          BUNDLE_ID: ${{ inputs.bundle_id }}
+          BUNDLE_ID: ${{ inputs.bundle_id || 'org.ghostgram.app' }}
         run: |
           set -euo pipefail
           test -n "$API_ID"
