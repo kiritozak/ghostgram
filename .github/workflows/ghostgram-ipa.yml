@@ -74,6 +74,25 @@ jobs:
           fi
           echo "OpenSSL P12 validation passed."
 
+          echo "Re-encoding PKCS#12 for Apple Keychain compatibility..."
+          TEMP_PEM="$(mktemp)"
+          trap 'rm -f "$TEMP_PEM"' EXIT
+          chmod 600 "$TEMP_PEM"
+          openssl pkcs12 \
+            -in build-system/ghostgram-codesigning/certs/distribution.p12 \
+            -passin env:P12_PASSWORD \
+            -nodes -out "$TEMP_PEM"
+          openssl pkcs12 \
+            -export -in "$TEMP_PEM" \
+            -out build-system/ghostgram-codesigning/certs/distribution-apple.p12 \
+            -passout env:P12_PASSWORD \
+            -legacy -macalg sha1
+          openssl pkcs12 \
+            -in build-system/ghostgram-codesigning/certs/distribution-apple.p12 \
+            -passin env:P12_PASSWORD -noout
+          mv build-system/ghostgram-codesigning/certs/distribution-apple.p12 build-system/ghostgram-codesigning/certs/distribution.p12
+          echo "Apple-compatible PKCS#12 archive prepared."
+
           GHOSTGRAM_P12_PASSWORD="$P12_PASSWORD" python3 build-system/Make/ImportCertificates.py --path build-system/ghostgram-codesigning/certs
       - name: Create Ghostgram build configuration
         env:
