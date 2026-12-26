@@ -65,6 +65,15 @@ jobs:
           printf '%s' "$PROFILE_BASE64" | base64 --decode > build-system/ghostgram-codesigning/profiles/Ghostgram.mobileprovision
           file build-system/ghostgram-codesigning/certs/distribution.p12
           file build-system/ghostgram-codesigning/profiles/Ghostgram.mobileprovision
+
+          echo "Validating PKCS#12 archive with OpenSSL..."
+          if ! openssl pkcs12 -in build-system/ghostgram-codesigning/certs/distribution.p12 -passin env:P12_PASSWORD -noout 2>p12-validation.log; then
+            echo "::error::OpenSSL could not validate the P12 using APPLE_CERTIFICATE_PASSWORD. The decoded archive may be incomplete, or the stored password may not match this exact P12."
+            sed -E 's/(password|MAC verify error).*/\1 [details hidden]/I' p12-validation.log
+            exit 1
+          fi
+          echo "OpenSSL P12 validation passed."
+
           GHOSTGRAM_P12_PASSWORD="$P12_PASSWORD" python3 build-system/Make/ImportCertificates.py --path build-system/ghostgram-codesigning/certs
       - name: Create Ghostgram build configuration
         env:
