@@ -218,7 +218,11 @@ def resolve_aps_environment_from_directory(source_path, team_id, bundle_id):
                         print('Warning: provisioning profile at {} has no aps-environment entitlement; building without APNs push support'.format(file_path))
                         return ''
                     return profile_dict['Entitlements']['aps-environment']
-    return None
+    # APNs is optional for sideloaded builds. If no exact app profile
+    # advertises aps-environment, omit the entitlement and let the normal
+    # provisioning/signing checks validate the profile later.
+    print('Warning: no aps-environment entitlement found for {}. Building without APNs push support.'.format(bundle_id))
+    return ''
 
 
 def copy_certificates_from_directory(source_path, destination_path):
