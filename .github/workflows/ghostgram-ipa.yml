@@ -154,7 +154,8 @@ jobs:
             --codesigningInformationPath="build-system/ghostgram-codesigning" \
             --configuration=release_arm64 \
             --buildNumber="${GITHUB_RUN_NUMBER}" \
-            --outputBuildArtifactsPath="build-output/ipa"
+            --outputBuildArtifactsPath="build-output/ipa" \
+            --bazelArguments="--//Telegram:disableExtensions=True"
           test -s build-output/ipa/Telegram.ipa
           mv build-output/ipa/Telegram.ipa build-output/ipa/Ghostgram.ipa
           ls -lh build-output/ipa/
