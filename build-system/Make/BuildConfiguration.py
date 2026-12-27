@@ -184,6 +184,7 @@ def copy_profiles_from_directory(source_path, destination_path, team_id, bundle_
 
             profile_dict = plistlib.loads(profile_data)
             profile_name = profile_dict['Entitlements']['application-identifier']
+            print('Provisioning profile diagnostic: application-identifier={}, configured_team_id={}, configured_bundle_id={}'.format(profile_name, team_id, bundle_id))
 
             # Apple wildcard App IDs are represented as TEAMID.* (not
             # TEAMID.<bundle_id>.*). They can provision the explicit app ID
