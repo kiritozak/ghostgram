@@ -7,6 +7,7 @@ on:
       - '.github/workflows/ghostgram-ipa.yml'
       - 'build-system/Make/ImportCertificates.py'
       - 'build-system/Make/BuildConfiguration.py'
+      - 'build-system/Make/Make.py'
   workflow_dispatch:
     inputs:
       bundle_id:
