@@ -639,6 +639,10 @@ def build(bazel, arguments):
         bazel_user_root=arguments.bazelUserRoot
     )
 
+    # Forward explicitly supplied Bazel flags to the build invocation.
+    if arguments.bazelArguments:
+        bazel_command_line.common_build_args += shlex.split(arguments.bazelArguments)
+
     if arguments.lock:
         bazel_command_line.set_lock(True)
 
