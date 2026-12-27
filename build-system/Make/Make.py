@@ -417,6 +417,10 @@ def clean(bazel, arguments):
         bazel_user_root=arguments.bazelUserRoot
     )
 
+    # Forward explicitly supplied Bazel flags to the actual build invocation.
+    if arguments.bazelArguments:
+        bazel_command_line.common_build_args += shlex.split(arguments.bazelArguments)
+
     bazel_command_line.invoke_clean()
 
 
