@@ -78,7 +78,7 @@ jobs:
           TEMP_PEM="$(mktemp)"
           trap 'rm -f "$TEMP_PEM"' EXIT
           chmod 600 "$TEMP_PEM"
-          openssl pkcs12 \
+          openssl pkcs12 -legacy \
             -in build-system/ghostgram-codesigning/certs/distribution.p12 \
             -passin env:P12_PASSWORD \
             -nodes -out "$TEMP_PEM"
