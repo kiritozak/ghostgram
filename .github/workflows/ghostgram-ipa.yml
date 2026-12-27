@@ -86,7 +86,7 @@ jobs:
             -export -in "$TEMP_PEM" \
             -out build-system/ghostgram-codesigning/certs/distribution-apple.p12 \
             -passout env:P12_PASSWORD \
-            -keypbe AES-256-CBC -certpbe AES-256-CBC -macalg sha256
+            -keypbe AES-256-CBC -certpbe AES-256-CBC -macalg sha1
           openssl pkcs12 \
             -in build-system/ghostgram-codesigning/certs/distribution-apple.p12 \
             -passin env:P12_PASSWORD -noout
