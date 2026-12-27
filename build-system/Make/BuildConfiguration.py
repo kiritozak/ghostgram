@@ -185,10 +185,17 @@ def copy_profiles_from_directory(source_path, destination_path, team_id, bundle_
             profile_dict = plistlib.loads(profile_data)
             profile_name = profile_dict['Entitlements']['application-identifier']
 
-            if profile_name.startswith(team_id + '.' + bundle_id):
+            # Apple wildcard App IDs are represented as TEAMID.* (not
+            # TEAMID.<bundle_id>.*). They can provision the explicit app ID
+            # and must be exposed to Bazel as Telegram.mobileprovision.
+            if profile_name == team_id + '.*':
+                shutil.copyfile(file_path, destination_path + '/Telegram.mobileprovision')
+                print('Using wildcard provisioning profile for the host app.')
+            elif profile_name.startswith(team_id + '.' + bundle_id):
                 profile_base_name = profile_name[len(team_id + '.' + bundle_id):]
                 if profile_base_name in profile_name_mapping:
                     shutil.copyfile(file_path, destination_path + '/' + profile_name_mapping[profile_base_name] + '.mobileprovision')
+                    print('Mapped provisioning profile suffix {} to {}.mobileprovision'.format(profile_base_name or '(base app)', profile_name_mapping[profile_base_name]))
                 else:
                     print('Warning: skipping provisioning profile at {} with bundle_id {} (base_name {})'.format(file_path, profile_name, profile_base_name))
 
