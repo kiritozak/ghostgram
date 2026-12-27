@@ -159,7 +159,11 @@ def copy_profiles_from_directory(source_path, destination_path, team_id, bundle_
         '.watchkitapp.watchkitextension': 'WatchExtension',
         '.Widget': 'Widget',
         '.BroadcastUpload': 'BroadcastUpload',
-        '.WidgetRuntime': 'WidgetRuntime'
+        '.WidgetRuntime': 'WidgetRuntime',
+        # An explicit app ID may be provisioned by a wildcard profile
+        # (TEAMID.<bundle_id>.*); Bazel still expects the host profile
+        # under the canonical Telegram.mobileprovision filename.
+        '.*': 'Telegram'
     }
 
     for file_name in os.listdir(source_path):
